@@ -1,12 +1,19 @@
-// ── Experiment & Test Run Domain Types ──
+// ── Study & Test Run Domain Types ──
+
+export type ParameterGroup = 'input' | 'process';
 
 export interface Parameter {
   name: string;
   value: string;
   unit: string;
+  group?: ParameterGroup;
 }
 
+export type RunParameter = Parameter;
+
 export type OutcomeStatus = 'Success' | 'Partial' | 'Failed' | 'Uncertain';
+
+export type StudyTemplateId = 'blank' | 'food-formulation' | '3d-printing' | 'skincare';
 
 export interface StructuredNotes {
   summary: string;
@@ -16,7 +23,7 @@ export interface StructuredNotes {
 }
 
 /**
- * An individual test trial conducted within a main Experiment
+ * An individual test trial conducted within a Study
  */
 export interface TestRun {
   id: string;
@@ -24,10 +31,13 @@ export interface TestRun {
   title: string;
   parameters: Parameter[];
   outcome: OutcomeStatus;
-  qualityScore: number | null; // 1–10, user self-assessed
+  overallScore: number | null; // 1–10 primary ranking metric
+  subScores?: Record<string, number>; // up to 3 custom trade-off scores per study
+  parentRunId?: string; // populated when created via Clone & Tweak
   notesRaw: string; // always preserved
-  notesStructured: StructuredNotes | null; // AI-extracted, editable
-  imageUrls: string[];
+  notesStructured: StructuredNotes | null;
+  photoIds: string[]; // IDs stored in IndexedDB `media` store
+  imageUrls?: string[]; // transient in-memory / JSON export-import only
   createdAt: number; // epoch ms
   updatedAt: number;
 }
@@ -39,46 +49,26 @@ export interface Ingredient {
 }
 
 /**
- * A Main Material / Experiment Project container (e.g. Experiment "X" or "Y")
- * Holds isolated test runs, formulation details, and objectives.
+ * A Study container (e.g. "PETG Stringing Calibration" or "Sourdough Crumb Hydration")
+ * Holds isolated trials, baseline/winner anchors, custom sub-score labels, and base setup.
  */
 export interface Experiment {
   id: string;
-  title: string; // e.g. "Carrot Puree 3D Printing"
-  material: string; // e.g. "Carrot puree v2"
+  title: string;
+  material: string; // Material, recipe, or machine/setup name
+  templateId?: StudyTemplateId;
+  subScoreLabels?: string[]; // max 3 custom metric names
   ingredients?: Ingredient[];
-  description: string; // Objective / target goal of this experiment
-  runs: TestRun[]; // Test details feed for this specific experiment
+  description: string; // Objective / target goal
+  baselineRunId?: string; // Control / starting anchor
+  winnerRunId?: string; // Explicitly picked Winner anchor
+  runs: TestRun[];
   createdAt: number;
   updatedAt: number;
   isSampleData?: boolean;
 }
 
-// ── AI Response Schemas ──
-
-export interface AIExtractionResponse {
-  title: string;
-  material: string;
-  parameters: Parameter[];
-  outcome: OutcomeStatus | null;
-  qualityScore: number | null;
-  structuredNotes: StructuredNotes;
-}
-
-export interface AIHypothesisResponse {
-  insufficientEvidence: boolean;
-  hypothesis: string;
-  proposedChange: {
-    parameterName: string;
-    suggestedValue: string;
-    unit: string;
-  } | null;
-  evidenceRunIds: string[];
-  reasoning: string;
-  nextObservation: string;
-  caveats: string;
-  confidence: 'Low' | 'Medium' | 'High';
-}
+export type Study = Experiment;
 
 // ── Comparison Types ──
 
@@ -86,16 +76,28 @@ export type DiffStatus = 'changed' | 'unchanged' | 'missing' | 'unit-mismatch';
 
 export interface ParameterDiff {
   name: string;
+  group?: ParameterGroup;
   status: DiffStatus;
   runA: { value: string; unit: string } | null;
   runB: { value: string; unit: string } | null;
   numericDifference: number | null;
+  isCategorical: boolean;
+  categoricalTransition: string | null;
+}
+
+export interface SubScoreDiff {
+  label: string;
+  runA: number | null;
+  runB: number | null;
+  difference: number | null;
 }
 
 export interface ComparisonResult {
   runA: TestRun;
   runB: TestRun;
   parameterDiffs: ParameterDiff[];
+  changedCount: number;
+  isLowIsolation: boolean;
   outcomeDiff: {
     runA: OutcomeStatus;
     runB: OutcomeStatus;
@@ -106,4 +108,5 @@ export interface ComparisonResult {
     runB: number | null;
     difference: number | null;
   };
+  subScoreDiffs: SubScoreDiff[];
 }

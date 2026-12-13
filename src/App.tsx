@@ -1,233 +1,362 @@
-import { useState, useEffect } from 'react';
+import { useRef, useState } from 'react';
+import { HashRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import './styles/global.css';
-import ExperimentsPage from './pages/ExperimentsPage';
-import ExperimentWorkspacePage from './pages/ExperimentWorkspacePage';
-import ComparePage from './pages/ComparePage';
-import InsightsPage from './pages/InsightsPage';
-import { auth, ensureAuth, signInWithGoogle, logOut } from './firebase';
-import type { User } from 'firebase/auth';
 import type { Experiment } from './types/experiment';
-import { fetchExperiments } from './services/experiments';
+import { useStudies } from './hooks/useStudies';
+import { pickBestTrial } from './services/comparison';
+import { parseImportedStudiesJson } from './services/export';
+import HomePage from './pages/HomePage';
+import StudyWorkspacePage from './pages/StudyWorkspacePage';
+import CreateStudyModal from './components/CreateStudyModal';
+import JsonImportModal from './components/JsonImportModal';
+import {
+  CloseIcon,
+  FlaskIcon,
+  MenuIcon,
+  PlusIcon,
+  SearchIcon,
+  TrophyIcon,
+  UploadIcon,
+} from './components/Icons';
 
-type Page = 'experiments' | 'experiment-workspace' | 'compare' | 'insights';
+function AppShell() {
+  const {
+    studies,
+    loading,
+    toast,
+    undoToast,
+    showToast,
+    createStudy,
+    updateStudy,
+    deleteStudyWithUndo,
+    addRun,
+    updateRun,
+    deleteRunWithUndo,
+    setBaselineRun,
+    setWinnerRun,
+    loadExampleStudy,
+    importStudy,
+  } = useStudies();
 
-interface NavigationState {
-  page: Page;
-  data?: Record<string, unknown>;
-}
+  const navigate = useNavigate();
+  const { studyId } = useParams<{ studyId: string }>();
 
-function App() {
-  const [nav, setNav] = useState<NavigationState>({ page: 'experiments' });
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [experiments, setExperiments] = useState<Experiment[]>([]);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarSearch, setSidebarSearch] = useState('');
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [pendingImport, setPendingImport] = useState<{
+    studies: Experiment[];
+    collidingIds: Set<string>;
+    replaceTargetById: Record<string, string>;
+  } | null>(null);
 
-  useEffect(() => {
-    // Listen for real-time auth changes (Google login, anonymous, logout)
-    const unsubscribe = auth.onAuthStateChanged((user) => {
-      setCurrentUser(user);
-      setRefreshKey((k) => k + 1);
-    });
+  const importInputRef = useRef<HTMLInputElement>(null);
 
-    ensureAuth().catch((err) => console.warn('Auth check fallback:', err));
-    return () => unsubscribe();
-  }, []);
+  const activeStudy = studyId ? studies.find((s) => s.id === studyId) || null : null;
 
-  useEffect(() => {
-    fetchExperiments()
-      .then((data) => {
-        setExperiments(data || []);
-      })
-      .catch(() => {
-        setExperiments([]);
-      });
-  }, [refreshKey, currentUser]);
+  const visibleStudies = sidebarSearch.trim()
+    ? studies.filter(
+        (s) =>
+          s.title.toLowerCase().includes(sidebarSearch.trim().toLowerCase()) ||
+          s.material.toLowerCase().includes(sidebarSearch.trim().toLowerCase())
+      )
+    : studies;
 
-  function navigate(page: string, data?: Record<string, unknown>) {
-    setNav({ page: page as Page, data });
-    window.scrollTo(0, 0);
-  }
+  async function handleJsonFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
 
-  function handleDataUpdated() {
-    setRefreshKey((k) => k + 1);
-  }
+    try {
+      const text = await file.text();
+      const parsed = parseImportedStudiesJson(text);
+      const existingIds = new Set(studies.map((s) => s.id));
+      const titleToExistingId = new Map(
+        studies.map((s) => [s.title.trim().toLowerCase(), s.id])
+      );
 
-  const navItems: { id: Page; icon: string; label: string }[] = [
-    { id: 'experiments', icon: '🧪', label: 'Experiments Hub' },
-  ];
-
-  function renderPage() {
-    switch (nav.page) {
-      case 'experiments':
-        return (
-          <ExperimentsPage key={refreshKey} onNavigate={navigate} />
-        );
-      case 'experiment-workspace': {
-        const exp = (nav.data?.experiment as Experiment) || experiments[0];
-        // Ensure we pass the freshest copy from experiments array if available
-        const freshExp = experiments.find((e) => e.id === exp.id) || exp;
-        return (
-          <ExperimentWorkspacePage
-            key={freshExp.id + refreshKey}
-            experiment={freshExp}
-            onNavigate={navigate}
-            onExperimentUpdated={handleDataUpdated}
-          />
-        );
+      const collidingIds = new Set<string>();
+      const replaceTargetById: Record<string, string> = {};
+      for (const s of parsed) {
+        if (existingIds.has(s.id)) {
+          collidingIds.add(s.id);
+          replaceTargetById[s.id] = s.id;
+        } else {
+          const matchedId = titleToExistingId.get(s.title.trim().toLowerCase());
+          if (matchedId) {
+            collidingIds.add(s.id);
+            replaceTargetById[s.id] = matchedId;
+          }
+        }
       }
-      case 'compare':
-        return (
-          <ComparePage
-            key={refreshKey}
-            experimentId={nav.data?.experimentId as string | undefined}
-            runAId={nav.data?.runAId as string | undefined}
-            runBId={nav.data?.runBId as string | undefined}
-            experiments={experiments}
-            onNavigate={navigate}
-          />
-        );
-      case 'insights':
-        return (
-          <InsightsPage
-            key={refreshKey}
-            experimentId={nav.data?.experimentId as string | undefined}
-            experiments={experiments}
-            onNavigate={navigate}
-          />
-        );
-      default:
-        return <ExperimentsPage key={refreshKey} onNavigate={navigate} />;
+
+      if (collidingIds.size > 0) {
+        setPendingImport({ studies: parsed, collidingIds, replaceTargetById });
+      } else {
+        let lastSaved: Experiment | null = null;
+        for (const s of parsed) {
+          lastSaved = await importStudy(s, 'copy');
+        }
+        if (lastSaved) navigate(`/study/${lastSaved.id}`);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to import JSON', 'error');
     }
+  }
+
+  async function resolvePendingImport(mode: 'copy' | 'replace') {
+    if (!pendingImport) return;
+    let lastSaved: Experiment | null = null;
+    for (const s of pendingImport.studies) {
+      const replaceTargetId = pendingImport.replaceTargetById[s.id];
+      lastSaved = await importStudy(s, mode, replaceTargetId);
+    }
+    setPendingImport(null);
+    if (lastSaved) navigate(`/study/${lastSaved.id}`);
   }
 
   return (
     <div className="app-layout">
-      {/* Sidebar */}
-      <aside className="sidebar">
-        <div className="sidebar-brand" onClick={() => navigate('experiments')} style={{ cursor: 'pointer' }}>
-          <div className="sidebar-brand-icon">🧪</div>
-          <h1>Itera</h1>
-        </div>
-        <div className="sidebar-tagline">
-          Every experiment moves you forward.
-        </div>
+      {/* Mobile Top Bar */}
+      <header className="mobile-topbar">
+        <button
+          type="button"
+          className="btn btn-ghost btn-icon"
+          onClick={() => setSidebarOpen(true)}
+          aria-label="Open studies navigation"
+        >
+          <MenuIcon size={20} />
+        </button>
+        <button
+          type="button"
+          className="mobile-brand-label"
+          onClick={() => {
+            navigate('/');
+            setSidebarOpen(false);
+          }}
+        >
+          <FlaskIcon size={18} />
+          <span>Trialbook</span>
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          onClick={() => setShowCreateModal(true)}
+        >
+          <PlusIcon size={14} />
+          <span>New</span>
+        </button>
+      </header>
 
-        <div className="sidebar-divider" />
+      {sidebarOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
-        <nav className="sidebar-nav">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              className={`sidebar-nav-item ${nav.page === item.id ? 'active' : ''}`}
-              onClick={() => navigate(item.id)}
-            >
-              <span className="nav-icon">{item.icon}</span>
-              <span className="nav-label">{item.label}</span>
-            </button>
-          ))}
-        </nav>
-
-        {/* Active Experiment Container Indicator if in Workspace */}
-        {nav.page === 'experiment-workspace' && Boolean(nav.data?.experiment) && (
-          <div style={{ padding: '0 20px', marginTop: '12px' }}>
-            <div
-              style={{
-                background: 'rgba(255, 255, 255, 0.08)',
-                padding: '10px 12px',
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
-              }}
-            >
-              <span style={{ fontSize: '10px', color: 'rgba(255,255,255,0.6)', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
-                ACTIVE EXPERIMENT
-              </span>
-              <div style={{ color: '#fff', fontWeight: 600, fontSize: '12px', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {(nav.data?.experiment as Experiment)?.title}
-              </div>
+      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`} aria-label="Studies sidebar">
+        <div className="sidebar-brand-row">
+          <button
+            type="button"
+            className="sidebar-brand"
+            onClick={() => {
+              navigate('/');
+              setSidebarOpen(false);
+            }}
+            title="Go to homepage"
+          >
+            <div className="sidebar-brand-mark">
+              <FlaskIcon size={18} />
             </div>
+            <h1>Trialbook</h1>
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon sidebar-mobile-close"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Close navigation"
+          >
+            <CloseIcon size={18} />
+          </button>
+        </div>
+        <div className="sidebar-tagline">Log test runs and compare changes</div>
+
+        <div className="sidebar-action-wrap">
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: '100%' }}
+            onClick={() => {
+              setShowCreateModal(true);
+              setSidebarOpen(false);
+            }}
+          >
+            <PlusIcon size={15} />
+            <span>New Study</span>
+          </button>
+        </div>
+
+        {studies.length >= 4 && (
+          <div className="sidebar-search-wrap">
+            <SearchIcon size={14} className="sidebar-search-icon" />
+            <input
+              type="search"
+              className="sidebar-search-input"
+              aria-label="Filter studies"
+              placeholder="Filter studies…"
+              value={sidebarSearch}
+              onChange={(e) => setSidebarSearch(e.target.value)}
+            />
           </div>
         )}
 
-        <div className="sidebar-divider" />
+        <div className="sidebar-section-label">Studies ({studies.length})</div>
 
-        {/* User Auth Status Panel */}
-        <div style={{ padding: '0 20px', fontSize: '11px' }}>
-          {currentUser ? (
-            <div
-              style={{
-                background: 'rgba(255, 255, 255, 0.06)',
-                padding: '12px',
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                {currentUser.photoURL ? (
-                  <img
-                    src={currentUser.photoURL}
-                    alt=""
-                    style={{ width: '24px', height: '24px', borderRadius: '50%' }}
-                  />
-                ) : (
-                  <span style={{ fontSize: '16px' }}>👤</span>
-                )}
-                <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600, color: '#fff' }}>
-                  {currentUser.displayName || currentUser.email || 'Anonymous Lab User'}
-                </div>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ color: 'var(--color-success)', fontSize: '10px' }}>● Cloud Sync Active</span>
-                <button
-                  onClick={() => logOut()}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: 'rgba(255,255,255,0.4)',
-                    fontSize: '10px',
-                    cursor: 'pointer',
-                    textDecoration: 'underline',
-                  }}
-                >
-                  Sign Out
-                </button>
-              </div>
+        <nav className="sidebar-nav">
+          {visibleStudies.length === 0 ? (
+            <div className="sidebar-empty-hint">
+              {studies.length === 0 ? 'No studies yet' : 'No matching studies'}
             </div>
           ) : (
-            <div>
-              <button
-                className="btn btn-secondary btn-sm"
-                style={{
-                  width: '100%',
-                  fontSize: '11px',
-                  padding: '8px 10px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '6px',
-                }}
-                onClick={async () => {
-                  try {
-                    await signInWithGoogle();
-                  } catch (err) {
-                    console.warn('Google sign-in error:', err);
-                  }
-                }}
-              >
-                <span>🔐</span> Sign in with Google
-              </button>
-              <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.4)', marginTop: '6px', textAlign: 'center' }}>
-                or use local offline storage
-              </div>
-            </div>
+            visibleStudies.map((s) => {
+              const isActive = activeStudy?.id === s.id;
+              const best = pickBestTrial(s.runs, s.winnerRunId);
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`sidebar-nav-item ${isActive ? 'active' : ''}`}
+                  onClick={() => {
+                    navigate(`/study/${s.id}`);
+                    setSidebarOpen(false);
+                  }}
+                >
+                  <div className="sidebar-study-title">{s.title}</div>
+                  <div className="sidebar-study-meta">
+                    <span>
+                      {s.runs.length} {s.runs.length === 1 ? 'trial' : 'trials'}
+                    </span>
+                    {best?.overallScore !== null && best?.overallScore !== undefined && (
+                      <span className="sidebar-score-pill">
+                        <TrophyIcon size={12} />
+                        <span>{best.overallScore}</span>
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })
           )}
+        </nav>
+
+        <div className="sidebar-divider" />
+
+        <div className="sidebar-footer">
+          <input
+            ref={importInputRef}
+            type="file"
+            accept="application/json,.json"
+            style={{ display: 'none' }}
+            onChange={(e) => void handleJsonFileChange(e)}
+          />
+          <button
+            type="button"
+            className="sidebar-utility-btn"
+            onClick={() => importInputRef.current?.click()}
+          >
+            <span className="sidebar-utility-left">
+              <UploadIcon size={14} />
+              <span>Import Study (.json)</span>
+            </span>
+          </button>
         </div>
       </aside>
 
-      {/* Main Content */}
       <main className="main-content">
-        {renderPage()}
+        {loading ? (
+          <div className="loading-overlay" role="status" aria-busy="true">
+            <div className="spinner spinner-lg" />
+            <p>Loading local studies…</p>
+          </div>
+        ) : !studyId ? (
+          <HomePage
+            studies={studies}
+            onOpenCreateStudy={() => setShowCreateModal(true)}
+            onLoadExampleStudy={async () => {
+              const ex = await loadExampleStudy();
+              navigate(`/study/${ex.id}`);
+            }}
+            onTriggerImport={() => importInputRef.current?.click()}
+            onSelectStudy={(id) => navigate(`/study/${id}`)}
+          />
+        ) : (
+          <StudyWorkspacePage
+            key={activeStudy?.id || 'missing'}
+            study={activeStudy}
+            onGoHome={() => navigate('/')}
+            onUpdateStudy={updateStudy}
+            onDeleteStudy={async (id) => {
+              await deleteStudyWithUndo(id);
+              const next = studies.find((s) => s.id !== id);
+              navigate(next ? `/study/${next.id}` : '/');
+            }}
+            onAddRun={addRun}
+            onUpdateRun={updateRun}
+            onDeleteRun={deleteRunWithUndo}
+            onSetBaseline={setBaselineRun}
+            onSetWinner={setWinnerRun}
+          />
+        )}
       </main>
+
+      {showCreateModal && (
+        <CreateStudyModal
+          onClose={() => setShowCreateModal(false)}
+          onCreate={async (data) => {
+            const created = await createStudy(data);
+            navigate(`/study/${created.id}`);
+          }}
+        />
+      )}
+
+      {pendingImport && (
+        <JsonImportModal
+          pendingStudies={pendingImport.studies}
+          collidingIds={pendingImport.collidingIds}
+          onResolve={(mode) => void resolvePendingImport(mode)}
+          onCancel={() => setPendingImport(null)}
+        />
+      )}
+
+      {undoToast ? (
+        <div className="toast toast-undo" role="status" aria-live="polite">
+          <span>{undoToast.message}</span>
+          <button type="button" className="undo-btn" onClick={undoToast.undo}>
+            Undo
+          </button>
+        </div>
+      ) : (
+        toast && (
+          <div className={`toast toast-${toast.type}`} role="status" aria-live="polite">
+            {toast.message}
+          </div>
+        )
+      )}
     </div>
+  );
+}
+
+function App() {
+  return (
+    <HashRouter>
+      <Routes>
+        <Route path="/" element={<AppShell />} />
+        <Route path="/study/:studyId" element={<AppShell />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </HashRouter>
   );
 }
 

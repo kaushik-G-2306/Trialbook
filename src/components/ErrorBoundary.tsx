@@ -1,5 +1,6 @@
 import { Component, type ReactNode, type ErrorInfo } from 'react';
-import { clearAllExperiments } from '../services/experiments';
+import { clearAllLocalData } from '../services/storage';
+import { FlaskIcon } from './Icons';
 
 interface Props {
   children: ReactNode;
@@ -24,13 +25,13 @@ export default class ErrorBoundary extends Component<Props, State> {
     console.error('ErrorBoundary caught an error:', error, errorInfo);
   }
 
-  handleReset = () => {
+  handleReset = async () => {
     try {
-      localStorage.clear();
-      clearAllExperiments();
+      await clearAllLocalData();
     } catch {
       // ignore
     }
+    window.location.href = '#/';
     window.location.reload();
   };
 
@@ -43,7 +44,7 @@ export default class ErrorBoundary extends Component<Props, State> {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            background: '#f8fafc',
+            background: '#f6f8f8',
             fontFamily: 'system-ui, sans-serif',
             padding: '24px',
           }}
@@ -53,19 +54,20 @@ export default class ErrorBoundary extends Component<Props, State> {
               maxWidth: '520px',
               width: '100%',
               background: '#ffffff',
-              borderRadius: '16px',
+              borderRadius: '12px',
               padding: '32px',
-              boxShadow: '0 10px 25px rgba(0,0,0,0.08)',
               border: '1px solid #e2e8f0',
               textAlign: 'center',
             }}
           >
-            <div style={{ fontSize: '48px', marginBottom: '12px' }}>🧪</div>
+            <div style={{ color: '#0f766e', marginBottom: '12px', display: 'flex', justifyContent: 'center' }}>
+              <FlaskIcon size={40} />
+            </div>
             <h2 style={{ fontSize: '20px', color: '#0f172a', marginBottom: '8px' }}>
-              Itera Encountered an Issue
+              Something went wrong
             </h2>
             <p style={{ color: '#64748b', fontSize: '14px', marginBottom: '20px', lineHeight: 1.5 }}>
-              A cached dataset mismatch occurred. Click below to reload fresh material experiments.
+              An unexpected rendering error occurred. You can clear the local workspace cache and reload cleanly.
             </p>
             {this.state.error && (
               <div
@@ -86,19 +88,19 @@ export default class ErrorBoundary extends Component<Props, State> {
               </div>
             )}
             <button
-              onClick={this.handleReset}
+              onClick={() => void this.handleReset()}
               style={{
-                background: '#4f46e5',
+                background: '#0f766e',
                 color: '#ffffff',
                 border: 'none',
-                padding: '12px 24px',
+                padding: '10px 20px',
                 borderRadius: '8px',
                 fontWeight: 600,
                 cursor: 'pointer',
                 fontSize: '14px',
               }}
             >
-              ↺ Reset & Load 3 Food Material Datasets
+              Clear Local Cache &amp; Reload
             </button>
           </div>
         </div>

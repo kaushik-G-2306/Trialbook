@@ -1,11 +1,35 @@
 /**
- * Image Service — Client-side image processing, compression, and handling.
+ * Image Service — Client-side image resizing, compression, and paste handling.
  *
- * Compresses uploaded images to optimized WebP/JPEG data URLs (max 1024px, ~80-120KB)
- * so they persist directly in Firestore and localStorage with zero latency and zero CORS friction.
+ * Compresses uploaded micrographs/photos to max 1200px longest edge at 0.75 quality
+ * (WebP with JPEG fallback) before saving to the dedicated IndexedDB `media` store.
  */
 
-export async function processImageFile(file: File, maxDim = 1024, quality = 0.82): Promise<string> {
+export function computeResizedDimensions(
+  width: number,
+  height: number,
+  maxDim = 1200
+): { width: number; height: number } {
+  if (width <= maxDim && height <= maxDim) {
+    return { width, height };
+  }
+  if (width > height) {
+    return {
+      width: maxDim,
+      height: Math.max(1, Math.round((height * maxDim) / width)),
+    };
+  }
+  return {
+    width: Math.max(1, Math.round((width * maxDim) / height)),
+    height: maxDim,
+  };
+}
+
+export async function processImageFile(
+  file: File,
+  maxDim = 1200,
+  quality = 0.75
+): Promise<string> {
   return new Promise((resolve, reject) => {
     if (!file.type.startsWith('image/')) {
       reject(new Error('File must be an image'));
@@ -16,18 +40,7 @@ export async function processImageFile(file: File, maxDim = 1024, quality = 0.82
     reader.onload = (e) => {
       const img = new Image();
       img.onload = () => {
-        let width = img.width;
-        let height = img.height;
-
-        if (width > maxDim || height > maxDim) {
-          if (width > height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-        }
+        const { width, height } = computeResizedDimensions(img.width, img.height, maxDim);
 
         const canvas = document.createElement('canvas');
         canvas.width = width;
@@ -41,7 +54,6 @@ export async function processImageFile(file: File, maxDim = 1024, quality = 0.82
 
         ctx.drawImage(img, 0, 0, width, height);
 
-        // Try webp, fallback to jpeg
         try {
           const webpData = canvas.toDataURL('image/webp', quality);
           if (webpData.startsWith('data:image/webp')) {
@@ -52,8 +64,7 @@ export async function processImageFile(file: File, maxDim = 1024, quality = 0.82
           // fallback to jpeg
         }
 
-        const jpegData = canvas.toDataURL('image/jpeg', quality);
-        resolve(jpegData);
+        resolve(canvas.toDataURL('image/jpeg', quality));
       };
 
       img.onerror = () => reject(new Error('Failed to load image file'));
