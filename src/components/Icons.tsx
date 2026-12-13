@@ -21,12 +21,13 @@ function IconBase({ size = 16, children, ...rest }: IconProps) {
   );
 }
 
-export function FlaskIcon(props: IconProps) {
+export function TrialbookLogo(props: IconProps) {
   return (
     <IconBase {...props}>
-      <path d="M9 3h6" />
-      <path d="M10 3v6l-5 8.5A2 2 0 0 0 6.7 20.5h10.6a2 2 0 0 0 1.7-3L14 9V3" />
-      <path d="M7.5 14.5h9" />
+      <rect x="4" y="3" width="16" height="18" rx="3" />
+      <path d="M8.5 3v18" />
+      <path d="m11.5 9.3 1.4 1.4 3.1-3.1" />
+      <path d="M11.5 15h5" />
     </IconBase>
   );
 }

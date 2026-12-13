@@ -11,10 +11,10 @@ import CreateStudyModal from './components/CreateStudyModal';
 import JsonImportModal from './components/JsonImportModal';
 import {
   CloseIcon,
-  FlaskIcon,
   MenuIcon,
   PlusIcon,
   SearchIcon,
+  TrialbookLogo,
   TrophyIcon,
   UploadIcon,
 } from './components/Icons';
@@ -135,7 +135,7 @@ function AppShell() {
             setSidebarOpen(false);
           }}
         >
-          <FlaskIcon size={18} />
+          <TrialbookLogo size={18} />
           <span>Trialbook</span>
         </button>
         <button
@@ -168,7 +168,7 @@ function AppShell() {
             title="Go to homepage"
           >
             <div className="sidebar-brand-mark">
-              <FlaskIcon size={18} />
+              <TrialbookLogo size={18} />
             </div>
             <h1>Trialbook</h1>
           </button>

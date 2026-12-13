@@ -3,9 +3,9 @@ import type { Experiment } from '../types/experiment';
 import { pickBestTrial } from '../services/comparison';
 import {
   ArrowRightIcon,
-  FlaskIcon,
   PlusIcon,
   SparklesIcon,
+  TrialbookLogo,
   TrophyIcon,
   UploadIcon,
 } from '../components/Icons';
@@ -41,7 +41,7 @@ export default function HomePage({
       <div className="empty-workspace">
         <div className="empty-workspace-card">
           <div className="empty-workspace-badge">
-            <FlaskIcon size={14} />
+            <TrialbookLogo size={14} />
             <span>Trialbook</span>
           </div>
           <h2>Keep track of test runs and see what changed</h2>

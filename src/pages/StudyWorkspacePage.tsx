@@ -25,11 +25,11 @@ import {
   CopyIcon,
   DownloadIcon,
   EditIcon,
-  FlaskIcon,
   MoreHorizontalIcon,
   PlusIcon,
   ScaleIcon,
   TrashIcon,
+  TrialbookLogo,
   TrophyIcon,
 } from '../components/Icons';
 
@@ -199,7 +199,7 @@ export default function StudyWorkspacePage({
   if (!study) {
     return (
       <div className="empty-state card" style={{ padding: '48px 24px' }}>
-        <FlaskIcon size={36} style={{ color: 'var(--color-primary)' }} />
+        <TrialbookLogo size={36} style={{ color: 'var(--color-primary)' }} />
         <h3>Study not found</h3>
         <p className="muted-copy">This study may have been deleted or moved.</p>
         <button type="button" className="btn btn-primary" onClick={onGoHome}>
@@ -679,7 +679,7 @@ export default function StudyWorkspacePage({
 
         {study.runs.length === 0 ? (
           <div className="empty-state card" style={{ padding: '44px 24px' }}>
-            <FlaskIcon size={36} style={{ color: 'var(--color-primary)' }} />
+            <TrialbookLogo size={36} style={{ color: 'var(--color-primary)' }} />
             <h3>No trials logged yet</h3>
             <p className="muted-copy" style={{ maxWidth: '380px' }}>
               Log your first trial to establish a Baseline control, then clone &amp; tweak one variable at a time.

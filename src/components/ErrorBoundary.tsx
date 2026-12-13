@@ -1,6 +1,6 @@
 import { Component, type ReactNode, type ErrorInfo } from 'react';
 import { clearAllLocalData } from '../services/storage';
-import { FlaskIcon } from './Icons';
+import { TrialbookLogo } from './Icons';
 
 interface Props {
   children: ReactNode;
@@ -61,7 +61,7 @@ export default class ErrorBoundary extends Component<Props, State> {
             }}
           >
             <div style={{ color: '#0f766e', marginBottom: '12px', display: 'flex', justifyContent: 'center' }}>
-              <FlaskIcon size={40} />
+              <TrialbookLogo size={40} />
             </div>
             <h2 style={{ fontSize: '20px', color: '#0f172a', marginBottom: '8px' }}>
               Something went wrong
